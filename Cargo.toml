@@ -140,6 +140,12 @@ debug-assertions = false
 debug-assertions = true
 overflow-checks = true
 
+# Optimize third-party crates in test builds. Workspace crates stay at the
+# default level, so rebuilding them after a change takes as long as before,
+# and CI caches the third-party crates between runs.
+[profile.test.package."*"]
+opt-level = 2
+
 [features]
 default = ["mmap", "stopwords", "lz4-compression", "columnar-zstd-compression", "stemmer"]
 stemmer = ["frostem"]
