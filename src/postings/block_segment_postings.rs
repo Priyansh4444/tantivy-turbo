@@ -609,14 +609,14 @@ impl BlockSegmentPostings {
         if window[Self::FORWARD_WINDOW - 1] < target {
             return None;
         }
-        // Fixed-width count with no branches; on x86-64 it compiles to one
-        // SSE2 compare of four docs plus three scalar compares (the last doc
-        // is already known to be `>= target`).
-        let below = window
-            .iter()
-            .map(|&doc| (doc < target) as usize)
-            .sum::<usize>();
-        Some(start + below)
+        // The window's last doc is `>= target`, so this stops inside it. Short
+        // gaps are the common case, and a scan that stops at the first doc
+        // `>= target` reads only the docs it passes.
+        let mut idx = 0;
+        while window[idx] < target {
+            idx += 1;
+        }
+        Some(start + idx)
     }
 
     pub(crate) fn seek_within_loaded_block(&self, target: DocId) -> usize {
