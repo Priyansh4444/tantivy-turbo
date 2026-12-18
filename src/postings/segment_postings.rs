@@ -252,6 +252,16 @@ impl DocSet for SegmentPostings {
             return self.doc();
         }
 
+        // Intersections usually seek a few docs ahead in the decoded block.
+        // `doc(cur) < target` here, which is the window's precondition.
+        if let Some(idx) = self
+            .block_cursor
+            .seek_forward_in_loaded_block(self.cur + 1, target)
+        {
+            self.cur = idx;
+            return self.doc();
+        }
+
         // Delegate block-local search to BlockSegmentPostings::seek, which returns
         // the in-block index of the first doc >= target.
         self.cur = self.block_cursor.seek(target);
@@ -276,6 +286,13 @@ impl DocSet for SegmentPostings {
 }
 
 impl SegmentPostings {
+    /// `seek` kept out of the bitset fill loop, which seeks once per window:
+    /// inlining it there changes how that hot loop is compiled.
+    #[inline(never)]
+    fn seek_out_of_line(&mut self, target: DocId) -> DocId {
+        self.seek(target)
+    }
+
     pub(crate) fn fill_bitset_window_impl(
         &mut self,
         min_doc: DocId,
@@ -286,7 +303,7 @@ impl SegmentPostings {
             return self.doc();
         }
         if self.doc() < min_doc {
-            self.seek(min_doc.min(TERMINATED));
+            self.seek_out_of_line(min_doc.min(TERMINATED));
         }
         let horizon = min_doc
             .saturating_add(mask.len() as u32 * 64)
@@ -698,6 +715,41 @@ mod tests {
             assert_eq!(postings.doc(), TERMINATED);
         }
         Ok(())
+    }
+
+    proptest::proptest! {
+        // `seek` answers some in-block seeks from a short forward window and
+        // the rest with the full block search; both must give the first doc
+        // `>= target` for any gap, block position and block kind.
+        #[test]
+        fn seek_matches_linear_lower_bound(
+            gaps in proptest::collection::vec(1u32..40, 1..700),
+            steps in proptest::collection::vec(0u32..60, 1..300),
+        ) {
+            let mut docs = Vec::with_capacity(gaps.len());
+            let mut doc = 0u32;
+            for gap in gaps {
+                doc += gap;
+                docs.push(doc);
+            }
+            let mut postings = SegmentPostings::create_from_docs(&docs);
+            let mut target = postings.doc();
+            for step in steps {
+                target = target.saturating_add(step);
+                if target < postings.doc() {
+                    continue;
+                }
+                let expected = docs
+                    .iter()
+                    .copied()
+                    .find(|&doc| doc >= target)
+                    .unwrap_or(TERMINATED);
+                proptest::prop_assert_eq!(postings.seek(target), expected);
+                if expected == TERMINATED {
+                    break;
+                }
+            }
+        }
     }
 
     #[test]
