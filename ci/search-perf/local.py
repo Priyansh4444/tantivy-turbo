@@ -32,6 +32,8 @@ import sys
 import tempfile
 
 HERE = pathlib.Path(__file__).resolve().parent
+# Keep the checkout free of __pycache__ from importing a sibling script.
+sys.dont_write_bytecode = True
 sys.path.insert(0, str(HERE))
 from compare import CASES, measure  # noqa: E402
 
