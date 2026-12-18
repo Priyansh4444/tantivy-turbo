@@ -577,6 +577,48 @@ impl BlockSegmentPostings {
         self.data.as_slice()
     }
 
+    /// Width of the forward window [`Self::seek_forward_in_loaded_block`] checks.
+    pub(crate) const FORWARD_WINDOW: usize = 8;
+
+    /// The in-block index of the first doc `>= target`, found by looking only at
+    /// the `FORWARD_WINDOW` docs starting at `from`, or `None` when the answer is
+    /// not there and [`Self::seek`] has to run.
+    ///
+    /// `Some` is returned only when the loaded block is the one `seek` would
+    /// stay on (`target <= last_doc_in_block`, so neither the skip reader nor the
+    /// decoded block changes) and the window's last doc is `>= target`. The
+    /// block is sorted and the caller guarantees the doc just before `from` is
+    /// `< target`, so the number of window docs `< target` plus the window start
+    /// is the same lower bound `seek` would return.
+    ///
+    /// # Preconditions
+    ///
+    /// `1 <= from` and `self.doc(from - 1) < target`.
+    #[inline]
+    pub(crate) fn seek_forward_in_loaded_block(&self, from: usize, target: DocId) -> Option<usize> {
+        if !self.block_loaded || self.skip_reader.last_doc_in_block() < target {
+            return None;
+        }
+        // Moving the window left keeps it inside the block; the docs it then
+        // covers before `from` are all `< target` and are counted correctly.
+        let start = from.min(COMPRESSION_BLOCK_SIZE - Self::FORWARD_WINDOW);
+        let window: &[u32; Self::FORWARD_WINDOW] = self.doc_decoder.padded_output()
+            [start..start + Self::FORWARD_WINDOW]
+            .try_into()
+            .unwrap();
+        if window[Self::FORWARD_WINDOW - 1] < target {
+            return None;
+        }
+        // Fixed-width count with no branches; on x86-64 it compiles to one
+        // SSE2 compare of four docs plus three scalar compares (the last doc
+        // is already known to be `>= target`).
+        let below = window
+            .iter()
+            .map(|&doc| (doc < target) as usize)
+            .sum::<usize>();
+        Some(start + below)
+    }
+
     pub(crate) fn seek_within_loaded_block(&self, target: DocId) -> usize {
         debug_assert!(self.block_is_loaded());
         self.doc_decoder.seek_within_block(target)

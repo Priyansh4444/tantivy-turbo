@@ -384,6 +384,12 @@ impl BlockDecoder {
         &self.output[..self.output_len]
     }
 
+    /// The whole decoded block, including the padding after `output_len`.
+    #[inline]
+    pub(crate) fn padded_output(&self) -> &[u32; COMPRESSION_BLOCK_SIZE] {
+        &self.output
+    }
+
     /// Return in-block index of first value >= `target`.
     /// Uses the padded buffer to enable branchless search.
     #[inline]
