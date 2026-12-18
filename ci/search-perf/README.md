@@ -27,3 +27,13 @@ full comparison with `python3 ci/search-perf/compare.py BASE_DIR CANDIDATE_DIR`.
 Both directories must be checked out and usable as path dependencies. It needs
 Rust stable and builds both binaries in temporary directories; use an otherwise
 idle machine for meaningful numbers.
+
+For local work, `python3 ci/search-perf/local.py` compares the working tree
+against `origin/main` (or `--base REF`) with the same harness and index, and
+never fails on speed. It reports median latencies, the paired ratio, its
+spread and how many rounds the change won, and with `--instructions` the exact
+instructions per query from valgrind's callgrind, which is steadier than any
+timing for small changes. `--cpu N` pins runs to one core with `taskset`, and
+`--cases` narrows the report. Dependencies build once into
+`~/.cache/tantivy-turbo-perf` and are reused across runs. Run its tests with
+`python3 ci/search-perf/test_local.py`.

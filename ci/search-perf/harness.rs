@@ -48,7 +48,13 @@ fn main() -> tantivy::Result<()> {
     let reader = index.reader_builder().reload_policy(ReloadPolicy::Manual).try_into()?;
     let searcher = reader.searcher();
     let parser = QueryParser::for_index(&index, vec![field]);
+    // Local tooling only (local.py): TURBO_PERF_CASE runs one case and
+    // TURBO_PERF_ITERS runs a fixed count instead of 150 ms, so instruction
+    // counts can be taken as the difference of two runs. The gate sets neither.
+    let only = std::env::var("TURBO_PERF_CASE").ok();
+    let iters: u64 = std::env::var("TURBO_PERF_ITERS").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
     for (name, query_text, top) in CASES {
+        if only.as_deref().is_some_and(|case| case != name) { continue; }
         let query = parser.parse_query(query_text)?;
         // Fingerprint full score bits and addresses for top-k, or exact counts.
         // This catches behavioral changes on this workload independently of speed.
@@ -71,7 +77,7 @@ fn main() -> tantivy::Result<()> {
         }
         let start = Instant::now();
         let mut n = 0_u64;
-        while start.elapsed() < Duration::from_millis(150) {
+        while if iters > 0 { n < iters } else { start.elapsed() < Duration::from_millis(150) } {
             if top { black_box(searcher.search(&query, &TopDocs::with_limit(10).order_by_score())?); }
             else { black_box(searcher.search(&query, &Count)?); }
             n += 1;
